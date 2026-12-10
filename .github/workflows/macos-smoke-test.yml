@@ -64,22 +64,33 @@ jobs:
             *) echo "Unexpected architecture: $EXPECTED_ARCH"; exit 1 ;;
           esac
 
-      - name: Launch app smoke test
+      - name: Test registered hotkeys and DetectTab in the macOS app
         shell: bash
         run: |
           set -euo pipefail
           app="$(find macos-app/release -maxdepth 4 -type d -name 'PKN Browser.app' -print -quit)"
-          open -n "$app"
-          for attempt in {1..20}; do
-            if pgrep -x 'PKN Browser' >/dev/null; then
-              echo "PKN Browser process started on $(uname -m)."
-              pkill -x 'PKN Browser' || true
-              exit 0
+          executable="$app/Contents/MacOS/PKN Browser"
+          log_file="$RUNNER_TEMP/pkn-macos-test.log"
+          PKN_TEST_MODE=1 "$executable" >"$log_file" 2>&1 &
+          app_pid=$!
+          for attempt in {1..180}; do
+            if grep -q '^PKN_MACOS_TEST_RESULT=' "$log_file"; then
+              break
             fi
+            if ! kill -0 "$app_pid" 2>/dev/null; then break; fi
             sleep 1
           done
-          echo "PKN Browser did not remain running after launch."
-          exit 1
+          if ! grep -q '^PKN_MACOS_TEST_RESULT=' "$log_file"; then
+            cat "$log_file"
+            kill "$app_pid" 2>/dev/null || true
+            echo "macOS app did not report test results within 180 seconds."
+            exit 1
+          fi
+          cat "$log_file"
+          result_line="$(grep '^PKN_MACOS_TEST_RESULT=' "$log_file" | tail -n 1)"
+          result_json="${result_line#PKN_MACOS_TEST_RESULT=}"
+          node -e 'const r=JSON.parse(process.argv[1]); console.log(JSON.stringify(r,null,2)); if(!r.ok) process.exit(1)' "$result_json"
+          wait "$app_pid"
 
       - name: Upload built ZIP
         uses: actions/upload-artifact@v4

@@ -1,10 +1,13 @@
 const { app, BrowserWindow, globalShortcut, desktopCapturer, screen, ipcMain, webContents } = require('electron');
+const { execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
 let mainWindow;
 let activeWebContentsId = null;
 let captureInProgress = false;
+const TEST_MODE = process.env.PKN_TEST_MODE === '1';
+const shortcutCallbacks = new Map();
 const screenshotDir = () => path.join(app.getPath('userData'), 'Screenshots');
 
 function sendStatus(message, kind = 'info') {
@@ -23,6 +26,12 @@ async function captureScreen() {
   captureInProgress = true;
   try {
     await fs.mkdir(screenshotDir(), { recursive: true });
+    if (TEST_MODE) {
+      const filePath = path.join(screenshotDir(), 'ci-test-image.png');
+      const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jWQ0AAAAASUVORK5CYII=', 'base64');
+      await fs.writeFile(filePath, tinyPng);
+      return filePath;
+    }
     const point = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(point);
     const bounds = display.bounds;
@@ -77,12 +86,18 @@ async function registerShortcuts() {
   for (const [accelerator, callback] of shortcuts) {
     try {
       const ok = globalShortcut.register(accelerator, callback);
+      shortcutCallbacks.set(accelerator, callback);
       registered.push({ accelerator, registered: ok });
     } catch {
       registered.push({ accelerator, registered: false });
     }
   }
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('shortcut-status', registered);
+  if (TEST_MODE && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.show();
+    mainWindow.focus();
+    setTimeout(() => mainWindow?.webContents.send('test-start'), 300);
+  }
 }
 
 function runOnActivePage(action) {
@@ -141,6 +156,10 @@ function createWindow() {
 }
 
 async function uploadScreenshotToLens(contentsId, filePath) {
+  if (TEST_MODE) {
+    sendStatus('CI test: skipped external Lens upload.');
+    return;
+  }
   const page = webContents.fromId(contentsId);
   if (!page || page.isDestroyed()) throw new Error('Tab Google Lens sudah ditutup.');
   if (!filePath || !filePath.startsWith(screenshotDir() + path.sep)) {
@@ -200,6 +219,36 @@ async function uploadScreenshotToLens(contentsId, filePath) {
 
 ipcMain.on('active-webview', (event, id) => {
   if (Number.isInteger(id)) activeWebContentsId = id;
+});
+ipcMain.handle('test-shortcut-status', () => {
+  if (!TEST_MODE) return [];
+  return [...shortcutCallbacks.keys()].map(accelerator => ({
+    accelerator,
+    registered: globalShortcut.isRegistered(accelerator)
+  }));
+});
+ipcMain.handle('test-trigger-shortcut', async (_event, accelerator) => {
+  if (!TEST_MODE || !globalShortcut.isRegistered(accelerator)) return false;
+  const callback = shortcutCallbacks.get(accelerator);
+  if (!callback) return false;
+  await callback();
+  return true;
+});
+ipcMain.handle('test-send-native-shortcut', async (_event, accelerator) => {
+  if (!TEST_MODE) return { sent: false, reason: 'CI test mode is disabled.' };
+  const key = { 'Shift+Alt+Z': 'z', 'Shift+Alt+X': 'x' }[accelerator];
+  if (!key) return { sent: false, reason: 'Only the two tested accelerators are allowed.' };
+  return new Promise(resolve => {
+    execFile('/usr/bin/osascript', ['-e', `tell application "System Events" to keystroke "${key}" using {shift down, option down}`], { timeout: 5000 }, (error, _stdout, stderr) => {
+      resolve(error ? { sent: false, reason: (stderr || error.message).trim() } : { sent: true });
+    });
+  });
+});
+ipcMain.handle('test-report-results', (_event, results) => {
+  if (!TEST_MODE) return false;
+  console.log(`PKN_MACOS_TEST_RESULT=${JSON.stringify(results)}`);
+  setTimeout(() => app.exit(results.ok ? 0 : 1), 400);
+  return true;
 });
 ipcMain.handle('capture-screen', captureScreen);
 ipcMain.handle('upload-lens', async (_event, contentsId, filePath) => {

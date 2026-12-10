@@ -234,4 +234,77 @@ window.pkn.onShortcutStatus(entries => {
   else setStatus('Shortcut global aktif: Shift+Option+Z screenshot → Lens · X tutup tab · Q/E scroll · R refresh · C minimize/restore.', 'success');
 });
 
+async function waitForTestCondition(condition, timeoutMs = 45000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const value = await condition();
+      if (value) return value;
+    } catch (error) {
+      lastError = error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error(`Timed out waiting for CI test condition${lastError ? `: ${lastError.message}` : ''}`);
+}
+
+async function triggerHotkeyForTest(accelerator, condition) {
+  const nativeAttempt = await window.pkn.sendNativeTestShortcut(accelerator);
+  if (nativeAttempt.sent) {
+    try {
+      await waitForTestCondition(condition, 5000);
+      return { method: 'native-os-keystroke' };
+    } catch { }
+  }
+  if (!await window.pkn.triggerTestShortcut(accelerator)) {
+    throw new Error(`Shortcut callback ${accelerator} tidak dapat dijalankan.`);
+  }
+  await waitForTestCondition(condition);
+  return { method: 'registered-callback-fallback', nativeAttempt };
+}
+
+window.pkn.onTestStart(async () => {
+  const results = { ok: false, checks: {}, errors: [] };
+  try {
+    const shortcutStatus = await window.pkn.getTestShortcutStatus();
+    const expectedShortcuts = ['Shift+Alt+Z', 'Shift+Alt+X', 'Shift+Alt+Q', 'Shift+Alt+E', 'Shift+Alt+R', 'Shift+Alt+C', 'Shift+Alt+W', 'Shift+Alt+A', 'Shift+Alt+S', 'Shift+Alt+D'];
+    const missing = expectedShortcuts.filter(key => !shortcutStatus.some(item => item.accelerator === key && item.registered));
+    results.checks.registeredHotkeys = { expected: expectedShortcuts.length, registered: expectedShortcuts.length - missing.length, missing };
+    if (missing.length) throw new Error(`Hotkey gagal terdaftar: ${missing.join(', ')}`);
+
+    const detectorTab = activeTab();
+    if (!detectorTab) throw new Error('Tab browser awal tidak tersedia.');
+    detectorTab.webview.loadURL('https://meteor314.github.io/detect-tab/');
+    await waitForTestCondition(async () => {
+      const pageState = await detectorTab.webview.executeJavaScript(`({ready: document.readyState === 'complete', title: document.title, status: document.getElementById('visibilityStatus')?.textContent.trim()})`);
+      return pageState.ready && pageState.title.includes('DetectTab') && pageState.status ? pageState : false;
+    });
+    await new Promise(resolve => setTimeout(resolve, 700));
+    const before = await detectorTab.webview.executeJavaScript(`({visibility: document.visibilityState, status: document.getElementById('visibilityStatus')?.textContent.trim(), changes: Number(document.getElementById('changeCount')?.textContent || 0), log: document.getElementById('eventLog')?.innerText || ''})`);
+    results.checks.detectorLoaded = before;
+    if (before.visibility !== 'visible' || before.status !== 'Visible') throw new Error(`DetectTab tidak melaporkan Visible pada tab aktif: ${JSON.stringify(before)}`);
+
+    const screenshotHotkey = await triggerHotkeyForTest('Shift+Alt+Z', () => tabs.length === 2 && activeTab()?.url.includes('lens.google.com'));
+    results.checks.screenshotHotkey = screenshotHotkey;
+    const hidden = await waitForTestCondition(async () => {
+      const state = await detectorTab.webview.executeJavaScript(`({visibility: document.visibilityState, status: document.getElementById('visibilityStatus')?.textContent.trim(), changes: Number(document.getElementById('changeCount')?.textContent || 0), title: document.title, log: document.getElementById('eventLog')?.innerText || ''})`);
+      return state.visibility === 'hidden' && state.status === 'Hidden' && state.changes > before.changes ? state : false;
+    });
+    results.checks.afterScreenshotHotkey = { activeUrl: activeTab().url, detector: hidden };
+
+    const closeHotkey = await triggerHotkeyForTest('Shift+Alt+X', () => tabs.length === 1 && activeTab()?.id === detectorTab.id);
+    results.checks.closeTabHotkey = closeHotkey;
+    const visibleAgain = await waitForTestCondition(async () => {
+      const state = await detectorTab.webview.executeJavaScript(`({visibility: document.visibilityState, status: document.getElementById('visibilityStatus')?.textContent.trim(), changes: Number(document.getElementById('changeCount')?.textContent || 0), title: document.title, log: document.getElementById('eventLog')?.innerText || ''})`);
+      return state.visibility === 'visible' && state.status === 'Visible' && state.changes > hidden.changes ? state : false;
+    });
+    results.checks.afterCloseLensShortcut = { activeTabCount: tabs.length, detector: visibleAgain };
+    results.ok = true;
+  } catch (error) {
+    results.errors.push(error.message || String(error));
+  }
+  await window.pkn.reportTestResults(results);
+});
+
 createTab('https://www.google.com');
