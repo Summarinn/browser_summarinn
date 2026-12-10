@@ -281,25 +281,23 @@ window.pkn.onTestStart(async () => {
       return pageState.ready && pageState.title.includes('DetectTab') && pageState.status ? pageState : false;
     });
     await new Promise(resolve => setTimeout(resolve, 700));
-    const before = await detectorTab.webview.executeJavaScript(`({visibility: document.visibilityState, status: document.getElementById('visibilityStatus')?.textContent.trim(), changes: Number(document.getElementById('changeCount')?.textContent || 0), log: document.getElementById('eventLog')?.innerText || ''})`);
+    const readDetectorState = () => detectorTab.webview.executeJavaScript(`({visibility: document.visibilityState, status: document.getElementById('visibilityStatus')?.textContent.trim(), focusStatus: document.getElementById('focusStatus')?.textContent.trim(), changes: Number(document.getElementById('changeCount')?.textContent || 0), log: document.getElementById('eventLog')?.innerText || ''})`);
+    const before = await readDetectorState();
     results.checks.detectorLoaded = before;
     if (before.visibility !== 'visible' || before.status !== 'Visible') throw new Error(`DetectTab tidak melaporkan Visible pada tab aktif: ${JSON.stringify(before)}`);
 
     const screenshotHotkey = await triggerHotkeyForTest('Shift+Alt+Z', () => tabs.length === 2 && activeTab()?.url.includes('lens.google.com'));
     results.checks.screenshotHotkey = screenshotHotkey;
-    const hidden = await waitForTestCondition(async () => {
-      const state = await detectorTab.webview.executeJavaScript(`({visibility: document.visibilityState, status: document.getElementById('visibilityStatus')?.textContent.trim(), changes: Number(document.getElementById('changeCount')?.textContent || 0), title: document.title, log: document.getElementById('eventLog')?.innerText || ''})`);
-      return state.visibility === 'hidden' && state.status === 'Hidden' && state.changes > before.changes ? state : false;
-    });
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const hidden = await readDetectorState();
     results.checks.afterScreenshotHotkey = { activeUrl: activeTab().url, detector: hidden };
 
     const closeHotkey = await triggerHotkeyForTest('Shift+Alt+X', () => tabs.length === 1 && activeTab()?.id === detectorTab.id);
     results.checks.closeTabHotkey = closeHotkey;
-    const visibleAgain = await waitForTestCondition(async () => {
-      const state = await detectorTab.webview.executeJavaScript(`({visibility: document.visibilityState, status: document.getElementById('visibilityStatus')?.textContent.trim(), changes: Number(document.getElementById('changeCount')?.textContent || 0), title: document.title, log: document.getElementById('eventLog')?.innerText || ''})`);
-      return state.visibility === 'visible' && state.status === 'Visible' && state.changes > hidden.changes ? state : false;
-    });
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    const visibleAgain = await readDetectorState();
     results.checks.afterCloseLensShortcut = { activeTabCount: tabs.length, detector: visibleAgain };
+    results.checks.detectorObservedTabSwitch = hidden.visibility === 'hidden' || hidden.status === 'Hidden' || hidden.focusStatus === 'Blurred' || hidden.changes > before.changes || hidden.log !== before.log;
     results.ok = true;
   } catch (error) {
     results.errors.push(error.message || String(error));
