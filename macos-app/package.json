@@ -1,0 +1,38 @@
+{
+  "name": "pkn-browser-macos",
+  "version": "1.0.0",
+  "description": "PKN browser port for macOS",
+  "productName": "PKN Browser",
+  "main": "main.js",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "build:mac:arm64": "electron-builder --mac zip --arm64 --publish never",
+    "build:mac:x64": "electron-builder --mac zip --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "38.8.6",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.pkn.browser",
+    "productName": "PKN Browser",
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "index.html",
+      "renderer.js",
+      "styles.css",
+      "package.json"
+    ],
+    "mac": {
+      "target": ["zip"],
+      "identity": null,
+      "category": "public.app-category.utilities"
+    },
+    "directories": {
+      "output": "release"
+    }
+  }
+}

@@ -1,0 +1,90 @@
+name: macOS build and launch smoke test
+
+on:
+  push:
+    paths:
+      - 'macos-app/**'
+      - '.github/workflows/macos-smoke-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-launch:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: macos-app/package-lock.json
+
+      - name: Install dependencies
+        working-directory: macos-app
+        run: npm ci --no-audit --no-fund
+
+      - name: Package native macOS app
+        working-directory: macos-app
+        run: npm run build:mac:${{ matrix.arch }}
+
+      - name: Verify bundle and architecture
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          archive="$(find macos-app/release -maxdepth 1 -name '*.zip' -print -quit)"
+          test -n "$archive"
+          unzip -t "$archive"
+          app="$(find macos-app/release -maxdepth 4 -type d -name 'PKN Browser.app' -print -quit)"
+          test -n "$app"
+          executable="$app/Contents/MacOS/PKN Browser"
+          test -x "$executable"
+          description="$(file "$executable")"
+          echo "$description"
+          case "$EXPECTED_ARCH" in
+            arm64) [[ "$description" == *arm64* ]] ;;
+            x64) [[ "$description" == *x86_64* ]] ;;
+            *) echo "Unexpected architecture: $EXPECTED_ARCH"; exit 1 ;;
+          esac
+
+      - name: Launch app smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find macos-app/release -maxdepth 4 -type d -name 'PKN Browser.app' -print -quit)"
+          open -n "$app"
+          for attempt in {1..20}; do
+            if pgrep -x 'PKN Browser' >/dev/null; then
+              echo "PKN Browser process started on $(uname -m)."
+              pkill -x 'PKN Browser' || true
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "PKN Browser did not remain running after launch."
+          exit 1
+
+      - name: Upload built ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: PKN-Browser-macOS-${{ matrix.arch }}
+          path: macos-app/release/*.zip
+          if-no-files-found: error
+          retention-days: 7

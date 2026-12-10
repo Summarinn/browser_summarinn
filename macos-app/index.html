@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src https: http:;">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PKN Browser</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="chrome">
+    <div class="tab-row">
+      <div id="tabs" class="tabs" role="tablist" aria-label="Tab browser"></div>
+      <button id="new-tab" class="new-tab" title="Tab baru" aria-label="Tab baru">+</button>
+      <div class="chrome-actions">
+        <button id="screenshots-button" class="icon-button" title="Screenshot tersimpan">▧</button>
+        <button id="lens-button" class="lens-button" title="Screenshot dan cari dengan Google Lens">Screenshot → Lens</button>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button id="back" class="icon-button" title="Kembali">‹</button>
+      <button id="forward" class="icon-button" title="Maju">›</button>
+      <button id="reload" class="icon-button" title="Refresh">↻</button>
+      <form id="address-form" class="address-form">
+        <span class="lock">●</span>
+        <input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="Alamat atau pencarian">
+        <button type="submit" class="go-button" title="Buka alamat">↵</button>
+      </form>
+      <button id="home" class="icon-button" title="Beranda Google">⌂</button>
+    </div>
+    <div id="status" class="status" role="status">Siap. Shortcut: Shift+Option+Z untuk screenshot → Lens.</div>
+  </header>
+  <main id="browser-area" class="browser-area">
+    <section id="welcome" class="welcome">
+      <div class="welcome-card">
+        <div class="brand-mark">P</div>
+        <h1>PKN Browser</h1>
+        <p>Screenshot layar dan kirim langsung ke Google Lens.</p>
+        <button id="welcome-lens" class="lens-button large">Ambil screenshot → Google Lens</button>
+        <p class="shortcut-note">Shift + Option + Z · Tab tutup: Shift + Option + X<br>Scroll: Shift + Option + Q / E · Refresh: Shift + Option + R</p>
+        <button id="show-screenshots" class="text-button">Lihat screenshot tersimpan</button>
+      </div>
+    </section>
+  </main>
+  <aside id="screenshot-drawer" class="drawer hidden" aria-label="Screenshot tersimpan">
+    <div class="drawer-head">
+      <div><strong>Screenshot</strong><span class="drawer-subtitle">Disimpan di Mac ini</span></div>
+      <button id="close-drawer" class="icon-button" title="Tutup">×</button>
+    </div>
+    <div id="screenshot-list" class="screenshot-list"></div>
+  </aside>
+  <script src="renderer.js"></script>
+</body>
+</html>
